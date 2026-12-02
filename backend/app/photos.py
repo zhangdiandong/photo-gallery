@@ -4,19 +4,21 @@ import json
 import mimetypes
 import os
 import tempfile
+import time
 import uuid
 import zipfile
 from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from . import config, imaging
+from . import config, imaging, video
 from .db import get_conn
 from .models import row_to_dto
+from .utils import now_iso
 
 router = APIRouter()
 
@@ -40,7 +42,7 @@ class ImportDirReq(BaseModel):
 
 
 def _now_iso():
-    return datetime.now().replace(microsecond=0).isoformat()
+    return now_iso()
 
 
 def _safe_remove(path):
@@ -48,6 +50,18 @@ def _safe_remove(path):
         os.unlink(path)
     except Exception:
         pass
+
+
+def _remove_files_later(paths):
+    """响应返回后再删文件；Windows 下视频可能仍被占用，做多次重试。"""
+    for raw in paths:
+        p = Path(raw)
+        for _ in range(12):
+            try:
+                p.unlink(missing_ok=True)
+                break
+            except OSError:
+                time.sleep(0.5)
 
 
 def _ingest(conn, content, original_name, content_type, fallback_mtime=None):
@@ -59,6 +73,7 @@ def _ingest(conn, content, original_name, content_type, fallback_mtime=None):
         return {"original_name": original_name, "status": "duplicate", "id": existing["id"]}
 
     ext = Path(original_name).suffix.lower() or ".jpg"
+    is_video = ext in config.VIDEO_EXTS
     token = uuid.uuid4().hex
 
     fd, tmp_path = tempfile.mkstemp(suffix=ext, dir=str(config.TMP_DIR))
@@ -66,19 +81,42 @@ def _ingest(conn, content, original_name, content_type, fallback_mtime=None):
     with open(tmp_path, "wb") as fh:
         fh.write(content)
 
-    try:
-        info = imaging.probe(tmp_path)
-    except Exception as exc:
-        os.unlink(tmp_path)
-        return {"original_name": original_name, "status": "failed", "error": str(exc)}
+    media_type = "video" if is_video else "image"
+    duration = None
 
-    taken = info["taken"]
-    if taken:
-        taken_dt = taken.replace(microsecond=0)
-    elif fallback_mtime:
-        taken_dt = datetime.fromtimestamp(fallback_mtime).replace(microsecond=0)
+    if is_video:
+        try:
+            vinfo = video.probe_video(tmp_path)
+        except Exception as exc:
+            os.unlink(tmp_path)
+            return {"original_name": original_name, "status": "failed", "error": str(exc)}
+        taken_dt = None
+        creation = vinfo.get("creation_time")
+        if creation:
+            try:
+                taken_dt = datetime.fromisoformat(creation.replace("Z", "+00:00")).replace(tzinfo=None, microsecond=0)
+            except Exception:
+                taken_dt = None
+        if taken_dt is None:
+            taken_dt = datetime.fromtimestamp(fallback_mtime).replace(microsecond=0) if fallback_mtime else datetime.now().replace(microsecond=0)
+        duration = vinfo.get("duration")
+        info = {"width": vinfo.get("width"), "height": vinfo.get("height"), "meta": {"duration": duration}}
+        make_thumb = lambda: video.make_thumb(final_path, thumb_path)
     else:
-        taken_dt = datetime.now().replace(microsecond=0)
+        try:
+            info = imaging.probe(tmp_path)
+        except Exception as exc:
+            os.unlink(tmp_path)
+            return {"original_name": original_name, "status": "failed", "error": str(exc)}
+        taken = info["taken"]
+        if taken:
+            taken_dt = taken.replace(microsecond=0)
+        elif fallback_mtime:
+            taken_dt = datetime.fromtimestamp(fallback_mtime).replace(microsecond=0)
+        else:
+            taken_dt = datetime.now().replace(microsecond=0)
+        make_thumb = lambda: imaging.make_thumb(final_path, thumb_path)
+
     iso = taken_dt.isoformat()
     year, month = iso[0:4], iso[5:7]
     rel = f"{year}/{month}"
@@ -92,7 +130,7 @@ def _ingest(conn, content, original_name, content_type, fallback_mtime=None):
     thumb_path = config.THUMBS_DIR / thumb_rel
     try:
         os.replace(tmp_path, final_path)
-        imaging.make_thumb(final_path, thumb_path)
+        make_thumb()
     except Exception as exc:
         final_path.unlink(missing_ok=True)
         thumb_path.unlink(missing_ok=True)
@@ -102,11 +140,11 @@ def _ingest(conn, content, original_name, content_type, fallback_mtime=None):
 
     meta = info["meta"]
     meta_json = json.dumps(meta, ensure_ascii=False) if meta else None
-    mime = content_type or mimetypes.guess_type(storage_name)[0] or "image/jpeg"
+    mime = content_type or mimetypes.guess_type(storage_name)[0] or ("video/mp4" if is_video else "image/jpeg")
     cur = conn.execute(
-        "INSERT INTO photos (storage_name, original_name, mime_type, file_size, width, height, taken_at, uploaded_at, description, sha256, favorite, meta_json) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0, ?)",
-        (storage_name, original_name, mime, len(content), info["width"], info["height"], iso, _now_iso(), sha, meta_json),
+        "INSERT INTO photos (storage_name, original_name, mime_type, file_size, width, height, taken_at, uploaded_at, description, sha256, favorite, meta_json, media_type, duration) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 0, ?, ?, ?)",
+        (storage_name, original_name, mime, len(content), info["width"], info["height"], iso, _now_iso(), sha, meta_json, media_type, duration),
     )
     conn.commit()
     return {"original_name": original_name, "status": "ok", "id": cur.lastrowid}
@@ -138,7 +176,7 @@ def import_dir(req: ImportDirReq):
     if not folder.exists() or not folder.is_dir():
         raise HTTPException(status_code=400, detail="文件夹不存在或不是目录")
     files = sorted(
-        [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in config.IMAGE_EXTS]
+        [p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in config.MEDIA_EXTS]
     )
     if not files:
         raise HTTPException(status_code=400, detail="该目录下没有可导入的图片")
@@ -343,12 +381,13 @@ def batch_delete(req: BatchDeleteReq):
         conn.commit()
     finally:
         conn.close()
+    paths = []
     for row in rows:
         storage_name = row["storage_name"]
         stem = storage_name.rsplit(".", 1)[0]
-        (config.PHOTOS_DIR / storage_name).unlink(missing_ok=True)
-        (config.THUMBS_DIR / (stem + ".jpg")).unlink(missing_ok=True)
-    return {"ok": True, "count": len(rows)}
+        paths.append(str(config.PHOTOS_DIR / storage_name))
+        paths.append(str(config.THUMBS_DIR / (stem + ".jpg")))
+    return JSONResponse({"ok": True, "count": len(rows)}, background=BackgroundTask(_remove_files_later, paths))
 
 
 @router.get("/photos/same-day")
@@ -420,6 +459,8 @@ def delete_photo(photo_id: int):
         conn.commit()
     finally:
         conn.close()
-    (config.PHOTOS_DIR / storage_name).unlink(missing_ok=True)
-    (config.THUMBS_DIR / (stem + ".jpg")).unlink(missing_ok=True)
-    return {"ok": True}
+    paths = [
+        str(config.PHOTOS_DIR / storage_name),
+        str(config.THUMBS_DIR / (stem + ".jpg")),
+    ]
+    return JSONResponse({"ok": True}, background=BackgroundTask(_remove_files_later, paths))

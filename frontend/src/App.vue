@@ -5,6 +5,9 @@ import Timeline from './components/Timeline.vue'
 import Lightbox from './components/Lightbox.vue'
 import FilterBar from './components/FilterBar.vue'
 import BatchBar from './components/BatchBar.vue'
+import AlbumView from './components/AlbumView.vue'
+import AlbumPicker from './components/AlbumPicker.vue'
+import Slideshow from './components/Slideshow.vue'
 import {
   uploadFiles,
   fetchPhotos,
@@ -15,7 +18,10 @@ import {
   batchFavorite,
   batchDelete,
   exportUrl,
-  backupUrl
+  backupUrl,
+  fetchAlbums,
+  createAlbum,
+  addPhotosToAlbum
 } from './api'
 
 const params = new URLSearchParams(window.location.search)
@@ -31,12 +37,20 @@ const uploading = ref(false)
 const active = ref(null)
 const toast = ref('')
 
+const view = ref('timeline')
 const filters = ref({ year: '', month: '', q: '', favorite: false })
 const selecting = ref(false)
 const selected = ref([])
 const showImport = ref(false)
 const importPath = ref('')
 const importing = ref(false)
+
+const albums = ref([])
+const showAlbumPicker = ref(false)
+const showSlideshow = ref(false)
+const slideshowPhotos = ref([])
+const slideshowStart = ref(0)
+const slideshowBgm = ref('')
 
 const hasMore = computed(() => photos.value.length < total.value)
 const globalTotal = computed(() => timeline.value.reduce((s, g) => s + g.months.reduce((a, m) => a + m.count, 0), 0))
@@ -55,10 +69,25 @@ function toggleTheme() {
   localStorage.setItem('gallery-theme', theme.value)
 }
 
+function switchView(v) {
+  view.value = v
+  if (v !== 'timeline') {
+    selecting.value = false
+    selected.value = []
+  }
+  if (v === 'albums') loadAlbums()
+}
+
 async function loadTimeline() {
   try {
     const data = await fetchTimeline()
     timeline.value = data.groups
+  } catch (e) {}
+}
+
+async function loadAlbums() {
+  try {
+    albums.value = (await fetchAlbums()).items
   } catch (e) {}
 }
 
@@ -95,6 +124,10 @@ function setOrder(o) {
   order.value = o
   page.value = 1
   load(true)
+}
+
+function toggleOrder() {
+  setOrder(order.value === 'desc' ? 'asc' : 'desc')
 }
 
 function loadMore() {
@@ -151,13 +184,6 @@ function openPhoto(p) {
 const activeIndex = computed(() =>
   active.value ? photos.value.findIndex((p) => p.id === active.value.id) : -1
 )
-function prevPhoto() {
-  if (activeIndex.value > 0) active.value = photos.value[activeIndex.value - 1]
-}
-function nextPhoto() {
-  if (activeIndex.value >= 0 && activeIndex.value < photos.value.length - 1)
-    active.value = photos.value[activeIndex.value + 1]
-}
 function onJump(p) {
   active.value = p
 }
@@ -197,7 +223,7 @@ async function removePhoto() {
     photos.value = photos.value.filter((p) => p.id !== id)
     total.value = Math.max(0, total.value - 1)
     if (photos.value.length) {
-      active.value = photos.value[Math.min(idx, photos.value.length - 1)]
+      active.value = photos.value[Math.min(Math.max(idx, 0), photos.value.length - 1)]
     } else {
       active.value = null
     }
@@ -252,6 +278,57 @@ async function doBatchDelete() {
   }
 }
 
+async function openAlbumPicker() {
+  if (!selected.value.length) return
+  await loadAlbums()
+  showAlbumPicker.value = true
+}
+
+async function onPickerAdd(albumId) {
+  try {
+    const n = selected.value.length
+    await addPhotosToAlbum(albumId, selected.value)
+    showAlbumPicker.value = false
+    cancelSelect()
+    showToast(`已加入相册（${n} 张）`)
+  } catch (e) {
+    showToast('加入失败：' + e.message)
+  }
+}
+
+async function onPickerCreate(name) {
+  try {
+    const album = await createAlbum({ name })
+    const n = selected.value.length
+    await addPhotosToAlbum(album.id, selected.value)
+    showAlbumPicker.value = false
+    cancelSelect()
+    showToast(`已新建相册「${name}」并加入 ${n} 张`)
+  } catch (e) {
+    showToast('创建失败：' + e.message)
+  }
+}
+
+function startSlideshow(list, idx = 0, bgmUrl = '') {
+  const imgs = (list || []).filter((p) => p.media_type !== 'video')
+  if (!imgs.length) {
+    showToast('没有可播放的图片（视频请在灯箱中查看）')
+    return
+  }
+  slideshowPhotos.value = imgs
+  slideshowStart.value = imgs.length === (list || []).length ? idx || 0 : 0
+  slideshowBgm.value = bgmUrl || ''
+  showSlideshow.value = true
+}
+
+function onAlbumPlay(list, bgmUrl) {
+  startSlideshow(list, 0, bgmUrl || '')
+}
+
+function playTimeline() {
+  startSlideshow(photos.value, active.value ? Math.max(0, activeIndex.value) : 0)
+}
+
 function doExportSelected() {
   if (!selected.value.length) return
   window.location.href = exportUrl(selected.value)
@@ -282,6 +359,7 @@ const groups = computed(() => {
 onMounted(() => {
   loadTimeline()
   load(true)
+  loadAlbums()
 })
 </script>
 
@@ -296,77 +374,91 @@ onMounted(() => {
     </div>
 
     <header class="topbar">
-      <div class="brand">
-        <span class="logo">◈</span>
-        <div class="brand-text">
-          <h1>手机相册</h1>
-          <p class="subtitle">PHOTO TIMELINE · 本地私有</p>
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="logo">◈</span>
+          <div class="brand-text">
+            <h1>手机相册</h1>
+            <p class="subtitle">PHOTO TIMELINE · 本地私有</p>
+          </div>
         </div>
-      </div>
-      <div class="actions">
-        <div class="segmented">
-          <button :class="{ active: order === 'desc' }" @click="setOrder('desc')">最新在前</button>
-          <button :class="{ active: order === 'asc' }" @click="setOrder('asc')">最早在前</button>
+        <div class="actions">
+          <div class="segmented view-seg">
+            <button :class="{ active: view === 'timeline' }" @click="switchView('timeline')">照片</button>
+            <button :class="{ active: view === 'albums' }" @click="switchView('albums')">相册</button>
+          </div>
+          <div class="tool-group" v-if="view === 'timeline'">
+            <button
+              class="icon-btn"
+              :title="order === 'desc' ? '排序：最新在前（点击切换）' : '排序：最早在前（点击切换）'"
+              aria-label="切换排序"
+              @click="toggleOrder"
+            >⇅</button>
+            <button class="icon-btn" :class="{ on: selecting }" title="批量选择" aria-label="批量选择" @click="toggleSelecting">☑</button>
+            <button class="icon-btn" title="全屏幻灯片" aria-label="全屏幻灯片" @click="playTimeline">▶</button>
+          </div>
+          <button class="icon-btn" :title="theme === 'dark' ? '切换浅色' : '切换深色'" aria-label="切换主题" @click="toggleTheme">{{ theme === 'dark' ? '☀' : '☾' }}</button>
         </div>
-        <button class="theme-btn" :class="{ on: selecting }" @click="toggleSelecting">
-          {{ selecting ? '✕ 退出选择' : '☑ 选择' }}
-        </button>
-        <button class="theme-btn" @click="toggleTheme">{{ theme === 'dark' ? '☀ 浅色' : '☾ 深色' }}</button>
       </div>
     </header>
 
     <main class="content">
-      <section class="hero">
-        <div class="hero-title">
-          <h2>照片时间轴</h2>
-          <p>按拍摄时间自动归档 · 记录每一刻</p>
-        </div>
-        <div class="stats">
-          <div class="stat">
-            <span class="stat-num">{{ globalTotal }}</span>
-            <span class="stat-label">照片总数</span>
+      <template v-if="view === 'timeline'">
+        <section class="hero">
+          <div class="hero-title">
+            <h2>照片时间轴</h2>
+            <p>按拍摄时间自动归档 · 记录每一刻</p>
           </div>
-          <div class="stat">
-            <span class="stat-num">{{ yearSpan }}</span>
-            <span class="stat-label">覆盖年份</span>
+          <div class="stats">
+            <div class="stat">
+              <span class="stat-num">{{ globalTotal }}</span>
+              <span class="stat-label">照片总数</span>
+            </div>
+            <div class="stat">
+              <span class="stat-num">{{ yearSpan }}</span>
+              <span class="stat-label">覆盖年份</span>
+            </div>
+            <div class="stat">
+              <span class="stat-num">{{ latestYear || '—' }}</span>
+              <span class="stat-label">最近一年</span>
+            </div>
           </div>
-          <div class="stat">
-            <span class="stat-num">{{ latestYear || '—' }}</span>
-            <span class="stat-label">最近一年</span>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <FilterBar
-        :groups="timeline"
-        :filters="filters"
-        @change="onFilterChange"
-        @import-folder="openImport"
-        @export-all="doExportAll"
-        @backup="doBackup"
-      />
+        <FilterBar
+          :groups="timeline"
+          :filters="filters"
+          @change="onFilterChange"
+          @import-folder="openImport"
+          @export-all="doExportAll"
+          @backup="doBackup"
+        />
 
-      <Uploader :uploading="uploading" @files="handleFiles" />
-      <div v-if="loading && !photos.length" class="hint">加载中…</div>
-      <Timeline
-        v-else
-        :groups="groups"
-        :has-more="hasMore"
-        :loading="loading"
-        :selectable="selecting"
-        :selected="selected"
-        @open="openPhoto"
-        @toggle="onToggle"
-        @loadmore="loadMore"
-      />
+        <Uploader :uploading="uploading" @files="handleFiles" />
+        <div v-if="loading && !photos.length" class="hint">加载中…</div>
+        <Timeline
+          v-else
+          :groups="groups"
+          :has-more="hasMore"
+          :loading="loading"
+          :selectable="selecting"
+          :selected="selected"
+          @open="openPhoto"
+          @toggle="onToggle"
+          @loadmore="loadMore"
+        />
+      </template>
+
+      <AlbumView v-else @open-photo="openPhoto" @play="onAlbumPlay" />
     </main>
 
     <BatchBar
-      v-if="selecting"
+      v-if="selecting && view === 'timeline'"
       :count="selected.length"
       :total="photos.length"
       @favorite="doBatchFav(true)"
       @unfavorite="doBatchFav(false)"
+      @add-album="openAlbumPicker"
       @export="doExportSelected"
       @delete="doBatchDelete"
       @select-all="selectAll"
@@ -381,6 +473,23 @@ onMounted(() => {
       @favorite="saveFavorite"
       @delete="removePhoto"
       @jump="onJump"
+    />
+
+    <AlbumPicker
+      v-if="showAlbumPicker"
+      :albums="albums"
+      :count="selected.length"
+      @add="onPickerAdd"
+      @create="onPickerCreate"
+      @close="showAlbumPicker = false"
+    />
+
+    <Slideshow
+      v-if="showSlideshow"
+      :photos="slideshowPhotos"
+      :start-index="slideshowStart"
+      :bgm-url="slideshowBgm"
+      @close="showSlideshow = false"
     />
 
     <div v-if="showImport" class="modal-mask" @click.self="showImport = false">

@@ -17,10 +17,29 @@ CREATE TABLE IF NOT EXISTS photos (
     description TEXT DEFAULT '',
     sha256 TEXT NOT NULL UNIQUE,
     favorite INTEGER DEFAULT 0,
-    meta_json TEXT
+    meta_json TEXT,
+    media_type TEXT DEFAULT 'image',
+    duration REAL
 );
 CREATE INDEX IF NOT EXISTS idx_taken_at ON photos(taken_at);
 CREATE INDEX IF NOT EXISTS idx_favorite ON photos(favorite);
+
+CREATE TABLE IF NOT EXISTS albums (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    cover_photo_id INTEGER,
+    bgm TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS album_photos (
+    album_id INTEGER NOT NULL,
+    photo_id INTEGER NOT NULL,
+    added_at TEXT NOT NULL,
+    PRIMARY KEY (album_id, photo_id)
+);
+CREATE INDEX IF NOT EXISTS idx_album_photos_album ON album_photos(album_id);
 """
 
 
@@ -39,6 +58,13 @@ def init_db():
         cols = [r["name"] for r in conn.execute("PRAGMA table_info(photos)").fetchall()]
         if "meta_json" not in cols:
             conn.execute("ALTER TABLE photos ADD COLUMN meta_json TEXT")
+        if "media_type" not in cols:
+            conn.execute("ALTER TABLE photos ADD COLUMN media_type TEXT DEFAULT 'image'")
+        if "duration" not in cols:
+            conn.execute("ALTER TABLE photos ADD COLUMN duration REAL")
+        album_cols = [r["name"] for r in conn.execute("PRAGMA table_info(albums)").fetchall()]
+        if "bgm" not in album_cols:
+            conn.execute("ALTER TABLE albums ADD COLUMN bgm TEXT")
         conn.commit()
     finally:
         conn.close()

@@ -43,12 +43,12 @@ function onDrop(e) {
     <div v-else class="up-idle">
       <span class="plus">＋</span>
       <div>
-        <p class="up-title">拖拽照片到此处，或点击选择</p>
-        <p class="hint-sm">支持 JPG / PNG / WebP / GIF / BMP，可多选</p>
+        <p class="up-title">拖拽照片或视频到此处，或点击选择</p>
+        <p class="hint-sm">图片 JPG/PNG/WebP/GIF/BMP · 视频 MP4/MOV/WebM 等，可多选</p>
       </div>
       <button class="capture-btn" @click.stop="openCapture">📷 拍照上传</button>
     </div>
-    <input ref="inputEl" type="file" accept="image/*" multiple hidden @change="onPick" />
+    <input ref="inputEl" type="file" accept="image/*,video/*" multiple hidden @change="onPick" />
     <input ref="captureEl" type="file" accept="image/*" capture="environment" hidden @change="onPick" />
   </div>
 </template>

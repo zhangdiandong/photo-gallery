@@ -191,7 +191,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
           @pointerup="onUp"
           @pointerleave="onUp"
         >
+          <video
+            v-if="photo.media_type === 'video'"
+            :key="photo.id"
+            class="lb-video"
+            :src="photo.origin_url"
+            controls
+            autoplay
+            playsinline
+          ></video>
           <img
+            v-else
             ref="imgEl"
             :src="photo.origin_url"
             :alt="photo.original_name"
@@ -200,7 +210,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKey))
             @load="onImgLoad"
           />
 
-          <div class="lb-zoom" @pointerdown.stop @click.stop>
+          <div v-if="photo.media_type !== 'video'" class="lb-zoom" @pointerdown.stop @click.stop>
             <button title="缩小" @click="zoomOut">－</button>
             <span class="lb-zoom-pct">{{ zoomPct }}%</span>
             <button title="放大" @click="zoomIn">＋</button>

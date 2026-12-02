@@ -7,6 +7,12 @@ defineProps({
   selected: { type: Array, default: () => [] }
 })
 defineEmits(['open', 'toggle', 'loadmore'])
+
+function fmtDur(sec) {
+  if (sec === null || sec === undefined) return ''
+  const s = Math.round(sec)
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
+}
 </script>
 
 <template>
@@ -38,6 +44,8 @@ defineEmits(['open', 'toggle', 'loadmore'])
             @click="selectable ? $emit('toggle', p.id) : $emit('open', p)"
           >
             <img :src="p.thumb_url" :alt="p.original_name" loading="lazy" />
+            <span v-if="p.media_type === 'video'" class="video-play">▶</span>
+            <span v-if="p.media_type === 'video'" class="video-badge">{{ fmtDur(p.duration) }}</span>
             <span v-if="p.favorite" class="fav-mark" title="已收藏">★</span>
             <span v-else-if="p.description" class="has-desc" title="有描述">✎</span>
             <span v-if="selectable" class="check" :class="{ on: selected.includes(p.id) }"></span>

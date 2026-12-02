@@ -63,15 +63,15 @@ function reset() {
       </select>
       <div class="search-field">
         <input v-model="q" type="text" placeholder="搜索描述关键词…" @keyup.enter="apply" />
-        <button class="search-btn" @click="apply">搜索</button>
+        <button class="search-btn" title="搜索" @click="apply">搜索</button>
       </div>
-      <button class="chip" :class="{ on: favorite }" @click="toggleFav">★ 只看收藏</button>
+      <button class="chip" :class="{ on: favorite }" @click="toggleFav">★ 收藏</button>
       <button class="chip ghost" @click="reset">重置</button>
     </div>
     <div class="filter-actions">
-      <button class="chip" @click="$emit('import-folder')">📁 文件夹导入</button>
-      <button class="chip" @click="$emit('export-all')">⬇ 导出全部</button>
-      <button class="chip" @click="$emit('backup')">🗄 备份</button>
+      <button class="icon-btn sm" title="从文件夹导入" aria-label="从文件夹导入" @click="$emit('import-folder')">📁</button>
+      <button class="icon-btn sm" title="导出全部照片" aria-label="导出全部照片" @click="$emit('export-all')">⬇</button>
+      <button class="icon-btn sm" title="备份数据" aria-label="备份数据" @click="$emit('backup')">🗄</button>
     </div>
   </div>
 </template>

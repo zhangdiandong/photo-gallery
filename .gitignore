@@ -26,6 +26,15 @@ data/
 *.sqlite
 *.sqlite3
 .tmp/
+.pytest_cache/
+
+# ===== 音频（背景音乐/素材，勿提交）=====
+*.mp3
+*.m4a
+*.aac
+*.wav
+*.ogg
+*.flac
 
 # ===== 临时文件 =====
 *.tmp

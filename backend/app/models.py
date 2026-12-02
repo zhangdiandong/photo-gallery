@@ -1,9 +1,10 @@
 import json
 
+from .utils import origin_url, thumb_url
+
 
 def row_to_dto(row):
     storage_name = row["storage_name"]
-    stem = storage_name.rsplit(".", 1)[0]
     meta = None
     try:
         keys = row.keys()
@@ -22,7 +23,9 @@ def row_to_dto(row):
         "uploaded_at": row["uploaded_at"],
         "description": row["description"] or "",
         "favorite": bool(row["favorite"]),
-        "thumb_url": f"/media/thumb/{stem}.jpg",
-        "origin_url": f"/media/origin/{storage_name}",
+        "media_type": (row["media_type"] if "media_type" in row.keys() and row["media_type"] else "image"),
+        "duration": (row["duration"] if "duration" in row.keys() else None),
+        "thumb_url": thumb_url(storage_name),
+        "origin_url": origin_url(storage_name),
         "meta": meta,
     }

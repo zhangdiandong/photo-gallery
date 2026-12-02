@@ -1,6 +1,6 @@
 # 手机相册管理系统 · Personal Photo Album Management System
 
-本地运行、私有部署的个人相册管理工具：**导入照片 → 按拍摄时间时间轴展示 → 编辑描述**。
+本地运行、私有部署的个人相册管理工具：**导入照片 → 按拍摄时间时间轴展示 → 编辑描述 → 虚拟相册归类 → 幻灯投屏**。
 所有原图与元数据都保存在本机，不依赖任何云服务；手机与电脑连同一局域网即可访问。
 
 > 数据默认存放于 `data/`（已被 `.gitignore` 排除），不会随代码提交到 Git。
@@ -13,10 +13,12 @@
 - 浏览器上传：拖拽 / 多选 / 手机拍照上传
 - 从本机文件夹批量导入：输入绝对路径，递归扫描子目录
 - 自动读取 EXIF 拍摄时间（缺失时回退文件修改时间 / 上传时间）
+- 支持视频（MP4 / MOV / WebM / MKV 等）：自动抽取首帧作封面、读取时长与分辨率
 - 原图按拍摄日期分目录存储：`data/photos/年/月/`
 - 按内容 SHA-256 去重；损坏文件失败自动回滚并逐条报告
 
 **浏览**
+- 顶部可在「照片 / 相册」两种视图间切换
 - 按 年 → 月 时间轴分组，缩略图懒加载
 - 时间先后切换（最新在前 / 最早在前）
 - 按年份 / 月份筛选、描述关键词搜索、只看收藏
@@ -35,6 +37,21 @@
 - 导出选中或全部照片为 ZIP（含 `photos.csv` 清单）
 - 一键备份：打包整个 `data/` 目录为 ZIP
 
+**虚拟相册 / 收藏夹**
+- 「制作相册」一步完成：命名 + 选择背景音乐 + 勾选照片，创建即归类
+- 相册可设置/切换背景音乐；内置 4 首**免版权氛围乐**（`data/bgm/`，可用 `backend/scripts/gen_bgm.py` 重新生成或自行放入音频文件）
+- 在时间轴勾选照片后也可「加入相册」，一张照片可归入多个相册
+- 相册封面自动取首张照片缩略图，卡片显示照片数量与 ♪ 标记
+- 相册详情可移除单张照片、直接播放该相册（自动播放其背景音乐）
+
+**全屏幻灯片 / 投屏大屏**
+- 一键全屏播放当前照片列表或某个相册，自动轮播（约 4 秒/张）
+- 大图 + 模糊背景、左下文件名与拍摄时间、顶部计数
+- 控制条：上一张 / 暂停·播放 / 下一张 / 全屏；键盘 `←` `→` 切换、`空格` 暂停、`F` 全屏、`Esc` 退出
+- **背景音乐**：点击 🎵 选择本地音频文件（mp3 / m4a / wav 等），循环播放，可调音量、暂停/静音（快捷键 `M`）
+- **动画效果**：图片 Ken Burns 缓慢推拉 + 淡入、底部切换进度条、控件自动隐藏
+- 鼠标静止后自动隐藏控件，适合电视 / 投影投屏
+
 ---
 
 ## 🧱 技术栈
@@ -43,6 +60,7 @@
 |---|---|
 | 后端 | Python 3.10+ · FastAPI · Uvicorn |
 | 图像处理 | Pillow（EXIF 解析 / 缩略图 / 方向校正） |
+| 视频处理 | FFmpeg（`imageio-ffmpeg` 提供可执行：抽首帧、读时长/分辨率） |
 | 数据库 | SQLite（单文件，零部署） |
 | 前端 | Vue 3 · Vite |
 | 静态托管 | FastAPI StaticFiles（单端口交付） |
@@ -60,6 +78,7 @@ photo-gallery/
 │  │  ├─ models.py      # 行 → DTO
 │  │  ├─ imaging.py     # EXIF 解析 / 缩略图
 │  │  ├─ photos.py      # 照片接口路由
+│  │  ├─ albums.py      # 相册接口路由
 │  │  └─ main.py        # FastAPI 应用入口
 │  ├─ cli.py            # 启动命令
 │  └─ requirements.txt
@@ -69,6 +88,7 @@ photo-gallery/
 │  │  ├─ api.js
 │  │  ├─ styles.css / components.css
 │  │  └─ components/    # Uploader / Timeline / Lightbox / FilterBar / BatchBar
+│  │                     # AlbumView / AlbumPicker / Slideshow
 │  ├─ index.html
 │  ├─ package.json
 │  └─ vite.config.js
@@ -122,8 +142,9 @@ python cli.py serve --host 0.0.0.0 --port 8080 --data-dir ./data --reload
 |---|---|
 | `data/photos/年/月/` | 原图（按拍摄年月分目录，uuid 命名） |
 | `data/thumbs/年/月/` | 缩略图（长边 480px） |
-| `data/gallery.db` | SQLite 元数据（拍摄时间、描述、收藏、EXIF 等） |
+| `data/gallery.db` | SQLite 元数据（照片、相册、相册-照片关联等） |
 
+- 相册数据存于 SQLite 的 `albums` / `album_photos` 表。
 - 启动时会把历史扁平布局（`data/photos/xxx.jpg`）自动迁移到 `年/月/` 子目录。
 - **`data/` 已在 `.gitignore` 中排除**，照片与数据库不会被提交到 Git。
 - 备份：直接拷贝 `data/` 目录，或使用页面“备份”按钮导出 ZIP。
@@ -146,6 +167,15 @@ python cli.py serve --host 0.0.0.0 --port 8080 --data-dir ./data --reload
 | POST | `/photos/batch-delete` | 批量删除 |
 | GET | `/photos/export` | 导出照片 ZIP（`ids` 可选，缺省全部） |
 | GET | `/backup` | 备份整个 `data/` 为 ZIP |
+| GET | `/bgm` | 背景音乐列表（来自本地 `data/bgm/`） |
+| GET | `/albums` | 相册列表（含封面、数量、背景音乐） |
+| POST | `/albums` | 新建相册 |
+| GET | `/albums/{id}` | 相册详情 |
+| PATCH | `/albums/{id}` | 改名 / 描述 / 封面 |
+| DELETE | `/albums/{id}` | 删除相册（不删照片） |
+| GET | `/albums/{id}/photos` | 相册内照片列表 |
+| POST | `/albums/{id}/photos` | 批量加入照片 `{ids}` |
+| POST | `/albums/{id}/remove-photos` | 从相册移除照片 `{ids}` |
 
 接口文档：启动后访问 `http://127.0.0.1:8080/docs`（FastAPI 自动生成）。
 
@@ -168,12 +198,31 @@ cd frontend && npm run dev
 - 图片格式支持 JPG / PNG / WebP / GIF / BMP；HEIC 暂不支持（需额外依赖）。
 - “地点”取自照片 GPS EXIF：有坐标时展示并附地图链接；联网时会尝试反查中文地名（OpenStreetMap），无网络时退化为经纬度。
 - “同一天”按拍摄日期（`taken_at` 日期部分）归组，同日照片按拍摄时间升序排列。
+- 视频在时间轴显示「▶ + 时长」，点击在灯箱用播放器播放；幻灯片默认只播放图片（视频请在灯箱查看）。
+- 幻灯片全屏依赖浏览器 Fullscreen API，需用户点击进入（浏览器安全策略）；`Esc` 可退出。
 
 ---
 
 ## 📄 文档
 
 - 设计文档：`docs/相册管理系统-设计文档.md`
+
+## 🧪 测试与校验
+
+```bash
+# 后端接口测试（使用隔离的临时数据目录，不会改动 data/ 与真实照片）
+cd backend
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+
+# 前端构建校验
+cd ../frontend
+npm ci
+npm run build
+```
+
+- 测试覆盖：上传/去重、时间轴分组、描述与收藏筛选、同日接口、相册增删改与配乐、导出/备份 ZIP、BGM 列表。
+- 持续集成：`.github/workflows/ci.yml` 会在 push / PR 时运行后端测试与前端构建。
 
 ## 📜 License
 

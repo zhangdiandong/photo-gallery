@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from . import config, db
+from .albums import router as albums_router
 from .photos import router
 
 
@@ -24,9 +25,11 @@ app.add_middleware(
 )
 
 app.include_router(router, prefix="/api")
+app.include_router(albums_router, prefix="/api")
 
 app.mount("/media/origin", StaticFiles(directory=str(config.PHOTOS_DIR)), name="origin")
 app.mount("/media/thumb", StaticFiles(directory=str(config.THUMBS_DIR)), name="thumb")
+app.mount("/media/bgm", StaticFiles(directory=str(config.BGM_DIR)), name="bgm")
 
 dist_dir = config.BASE_DIR / "frontend" / "dist"
 if dist_dir.exists():

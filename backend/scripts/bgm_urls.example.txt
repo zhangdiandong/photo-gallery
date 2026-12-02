@@ -1,0 +1,5 @@
+# 每行一个「你有权使用 / CC0 / 公有领域」的音频直链（以 # 开头为注释）。
+# 本脚本不会抓取网页，也不会解析素材站接口；请只填写你有授权或免版权的直链。
+# 示例（替换成真实可下载的直链）：
+# https://example.com/path/cc0-light-music.mp3
+# https://example.com/path/public-domain-piano.wav

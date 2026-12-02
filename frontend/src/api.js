@@ -86,3 +86,49 @@ export function exportUrl(ids) {
 export function backupUrl() {
   return '/api/backup'
 }
+export function fetchAlbums() {
+  return fetch(`${BASE}/api/albums`).then(handle)
+}
+
+export function createAlbum(data) {
+  return fetch(`${BASE}/api/albums`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).then(handle)
+}
+
+export function updateAlbum(id, data) {
+  return fetch(`${BASE}/api/albums/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  }).then(handle)
+}
+
+export function deleteAlbum(id) {
+  return fetch(`${BASE}/api/albums/${id}`, { method: 'DELETE' }).then(handle)
+}
+
+export function fetchAlbumPhotos(id) {
+  return fetch(`${BASE}/api/albums/${id}/photos`).then(handle)
+}
+
+export function addPhotosToAlbum(id, ids) {
+  return fetch(`${BASE}/api/albums/${id}/photos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids })
+  }).then(handle)
+}
+
+export function removePhotosFromAlbum(id, ids) {
+  return fetch(`${BASE}/api/albums/${id}/remove-photos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids })
+  }).then(handle)
+}
+export function fetchBgmList() {
+  return fetch(`${BASE}/api/bgm`).then(handle)
+}

@@ -1,6 +1,6 @@
 <script setup>
 defineProps({ count: { type: Number, default: 0 }, total: { type: Number, default: 0 } })
-defineEmits(['favorite', 'unfavorite', 'export', 'delete', 'select-all', 'cancel'])
+defineEmits(['favorite', 'unfavorite', 'export', 'delete', 'select-all', 'cancel', 'add-album'])
 </script>
 
 <template>
@@ -12,6 +12,7 @@ defineEmits(['favorite', 'unfavorite', 'export', 'delete', 'select-all', 'cancel
       <button class="chip" @click="$emit('select-all')">全选本页</button>
       <button class="chip" :disabled="!count" @click="$emit('favorite')">★ 收藏</button>
       <button class="chip" :disabled="!count" @click="$emit('unfavorite')">☆ 取消收藏</button>
+      <button class="chip" :disabled="!count" @click="$emit('add-album')">🗂 加入相册</button>
       <button class="chip" :disabled="!count" @click="$emit('export')">⬇ 导出选中</button>
       <button class="chip danger" :disabled="!count" @click="$emit('delete')">🗑 删除</button>
       <button class="chip ghost" @click="$emit('cancel')">退出选择</button>
